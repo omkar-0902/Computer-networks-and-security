@@ -3,41 +3,76 @@ import {
   Activity,
   BookOpen,
   Clock,
-  Layers,
+  FolderOpen,
+  FlaskConical,
+  Send,
   Menu,
   X,
-  SearchCode,
-  Send,
   RefreshCw
 } from 'lucide-react';
-import { RequestBuilder } from './components/RequestBuilder';
-import { Visualization } from './components/Visualization';
-import { ResponseViewer } from './components/ResponseViewer';
+import { Workspace } from './components/Workspace';
+import { CollectionsView } from './components/CollectionsView';
 import { RequestHistory } from './components/RequestHistory';
-import { Inspector } from './components/Inspector';
+import { TestingView } from './components/TestingView';
 import { LearningMode } from './components/LearningMode';
-import { Lifecycle } from './components/Lifecycle';
 import { useRequestHistory, useRequestSender } from './hooks/useRequest';
-import { useVisualization } from './hooks/useVisualization';
-import { API_BASE_URL, checkServerHealth } from './utils/api';
-import type { RequestData, HistoryEntry, InspectorData } from './types';
+import { useCollections } from './hooks/useCollections';
+import { buildResolvedRequest, checkServerHealth } from './utils/api';
+import { runAssertions } from './utils/assertions';
+import { createDefaultRequestConfig, generateId } from './utils/helpers';
+import type { HistoryEntry, RequestConfig, RequestData, RequestTab, SavedRequest } from './types';
 
-type Tab = 'builder' | 'inspector' | 'history' | 'lifecycle' | 'learning';
+// Default variables – base_url resolves {{base_url}} in saved requests without needing an Environments UI
+const DEFAULT_VARIABLES: Record<string, string> = {
+  base_url: 'http://localhost:3001',
+  user_id: '1'
+};
+
+type NavSection = 'workspace' | 'collections' | 'history' | 'testing' | 'learning';
+
+function createNewTab(
+  name = 'Untitled Request',
+  config?: RequestConfig,
+  savedRequest?: SavedRequest
+): RequestTab {
+  return {
+    id: generateId(),
+    name,
+    savedRequestId: savedRequest?.id,
+    collectionId: savedRequest?.collectionId,
+    isDirty: false,
+    config: config || createDefaultRequestConfig({ url: '{{base_url}}/api/users' }),
+    assertions: savedRequest?.assertions || [
+      { id: generateId(), type: 'status_equals', expected: '200', enabled: true }
+    ],
+    response: null,
+    error: null,
+    assertionResults: []
+  };
+}
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<Tab>('builder');
+  const [activeSection, setActiveSection] = useState<NavSection>('workspace');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [tabs, setTabs] = useState<RequestTab[]>(() => [createNewTab('List Users')]);
+  const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
-  const [inspectorData, setInspectorData] = useState<InspectorData | null>(null);
-  const [builderSeedRequest, setBuilderSeedRequest] = useState<{ key: number; data: RequestData } | null>(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [serverStatus, setServerStatus] = useState<{ checking: boolean; ok: boolean; latency?: number }>({
     checking: true,
     ok: false
   });
 
   const { history, addToHistory, clearHistory } = useRequestHistory();
-  const { executeRequest, isLoading, error } = useRequestSender();
-  const { stages, summary, isAnimating, runLifecycle } = useVisualization();
+  const { executeRequest, cancelRequest, isLoading } = useRequestSender();
+  const {
+    collections,
+    savedRequests,
+    createCollection,
+    renameCollection,
+    deleteCollection,
+    saveRequest,
+    deleteSavedRequest
+  } = useCollections();
 
   const verifyBackend = useCallback(async () => {
     setServerStatus(prev => ({ ...prev, checking: true }));
@@ -57,279 +92,289 @@ export default function App() {
     };
   }, []);
 
-  const handleSendRequest = useCallback(
-    async (requestData: RequestData) => {
-      const result = await runLifecycle(
-        requestData.method,
-        requestData.url,
-        () => executeRequest(requestData),
-        res => ({
-          status: res.status,
-          statusText: res.statusText,
-          responseTime: res.responseTime
-        })
-      );
+  const updateTab = useCallback((id: string, updater: (tab: RequestTab) => RequestTab) => {
+    setTabs(prev => prev.map(t => (t.id === id ? updater(t) : t)));
+  }, []);
 
-      if (result.response) {
-        const entry = addToHistory(requestData, result.response, null);
-        setSelectedHistoryId(entry.id);
-        setInspectorData({
-          request: {
-            method: requestData.method,
-            url: requestData.url,
-            httpVersion: 'HTTP/1.1',
-            headers: requestData.headers,
-            body: requestData.body
-          },
-          response: result.response,
-          error: null
-        });
+  const handleSendTab = useCallback(
+    async (tab: RequestTab) => {
+      let resolved: RequestData;
+      try {
+        resolved = buildResolvedRequest(tab.config, DEFAULT_VARIABLES);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Invalid request URL';
+        updateTab(tab.id, t => ({ ...t, response: null, error: msg, assertionResults: [] }));
+        return;
+      }
+
+      const { response, error } = await executeRequest(resolved, { useProxy: false, timeoutMs: 30000 });
+      const assertionResults = runAssertions(tab.assertions, response);
+
+      updateTab(tab.id, t => ({
+        ...t,
+        response,
+        error,
+        assertionResults
+      }));
+
+      addToHistory(resolved, response, error, tab.config);
+      if (response && resolved.url.includes('localhost:3001')) {
         setServerStatus(prev => ({ ...prev, ok: true }));
-      } else {
-        const errMsg = result.error || 'Unknown network error';
-        const entry = addToHistory(requestData, null, errMsg);
-        setSelectedHistoryId(entry.id);
-        setInspectorData({
-          request: {
-            method: requestData.method,
-            url: requestData.url,
-            httpVersion: 'HTTP/1.1',
-            headers: requestData.headers,
-            body: requestData.body
-          },
-          response: null,
-          error: errMsg
-        });
       }
     },
-    [runLifecycle, executeRequest, addToHistory]
+    [executeRequest, updateTab, addToHistory]
   );
 
-  const handleResetServerData = useCallback(() => {
-    handleSendRequest({
-      method: 'POST',
-      url: `${API_BASE_URL}/api/reset`,
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}'
-    });
-  }, [handleSendRequest]);
-
-  const handleHistorySelect = useCallback((entry: HistoryEntry) => {
-    setSelectedHistoryId(entry.id);
-    setInspectorData({
-      request: {
-        method: entry.request.method,
-        url: entry.request.url,
-        httpVersion: 'HTTP/1.1',
-        headers: entry.request.headers,
-        body: entry.request.body
-      },
-      response: entry.response,
-      error: entry.error
-    });
-    setActiveTab('inspector');
+  const handleNewTab = useCallback(() => {
+    const newTab = createNewTab();
+    setTabs(prev => [...prev, newTab]);
+    setActiveTabId(newTab.id);
+    setActiveSection('workspace');
   }, []);
 
-  const handleLoadIntoBuilder = useCallback((request: RequestData) => {
-    setBuilderSeedRequest({ key: Date.now(), data: { ...request } });
-    setActiveTab('builder');
-  }, []);
+  const handleCloseTab = useCallback(
+    (id: string) => {
+      setTabs(prev => {
+        if (prev.length <= 1) return prev;
+        const next = prev.filter(t => t.id !== id);
+        if (activeTabId === id) {
+          setActiveTabId(next[next.length - 1].id);
+        }
+        return next;
+      });
+    },
+    [activeTabId]
+  );
 
-  const handleHistoryClear = useCallback(() => {
-    clearHistory();
-    setSelectedHistoryId(null);
-  }, [clearHistory]);
+  const handleSaveToCollection = useCallback(
+    (tab: RequestTab, name: string, collectionId: string) => {
+      const savedId = saveRequest(
+        name,
+        collectionId,
+        tab.config,
+        tab.assertions,
+        tab.savedRequestId
+      );
+      updateTab(tab.id, t => ({
+        ...t,
+        name,
+        savedRequestId: savedId,
+        collectionId,
+        isDirty: false
+      }));
+    },
+    [saveRequest, updateTab]
+  );
 
-  const tabs: { id: Tab; label: string; badge?: number; icon: React.ReactNode }[] = [
-    { id: 'builder', label: 'Simulator', icon: <Send className="w-4 h-4" /> },
-    { id: 'inspector', label: 'Inspector', icon: <SearchCode className="w-4 h-4" /> },
-    { id: 'history', label: 'History', badge: history.length || undefined, icon: <Clock className="w-4 h-4" /> },
-    { id: 'lifecycle', label: 'Lifecycle', icon: <Layers className="w-4 h-4" /> },
-    { id: 'learning', label: 'Learn HTTP', icon: <BookOpen className="w-4 h-4" /> }
+  const handleOpenSavedRequest = useCallback(
+    (saved: SavedRequest, runImmediately = false) => {
+      const existing = tabs.find(t => t.savedRequestId === saved.id);
+      if (existing) {
+        setActiveTabId(existing.id);
+        setActiveSection('workspace');
+        if (runImmediately) {
+          handleSendTab(existing);
+        }
+        return;
+      }
+      const newTab = createNewTab(saved.name, saved.config, saved);
+      setTabs(prev => [...prev, newTab]);
+      setActiveTabId(newTab.id);
+      setActiveSection('workspace');
+      if (runImmediately) {
+        handleSendTab(newTab);
+      }
+    },
+    [tabs, handleSendTab]
+  );
+
+  const handleReplayHistory = useCallback(
+    (entry: HistoryEntry) => {
+      const cfg =
+        entry.config ||
+        createDefaultRequestConfig({
+          method: entry.request.method,
+          url: entry.request.url,
+          body: entry.request.body
+        });
+      const newTab = createNewTab(`${entry.request.method} Replay`, cfg);
+      newTab.response = entry.response;
+      newTab.error = entry.error;
+      setTabs(prev => [...prev, newTab]);
+      setActiveTabId(newTab.id);
+      setActiveSection('workspace');
+    },
+    []
+  );
+
+  const navItems: { id: NavSection; label: string; desc: string; badge?: number; icon: React.ReactNode }[] = [
+    { id: 'workspace', label: 'Request Builder', desc: 'Build and send API requests', icon: <Send className="w-4 h-4" /> },
+    { id: 'collections', label: 'Collections', desc: 'Saved API requests', badge: savedRequests.length, icon: <FolderOpen className="w-4 h-4" /> },
+    { id: 'history', label: 'History', desc: 'Previous requests', badge: history.length || undefined, icon: <Clock className="w-4 h-4" /> },
+    { id: 'testing', label: 'API Testing', desc: 'Check if APIs work', icon: <FlaskConical className="w-4 h-4" /> },
+    { id: 'learning', label: 'Learn HTTP', desc: 'HTTP concepts & methods', icon: <BookOpen className="w-4 h-4" /> }
   ];
+
+  const activeTab = tabs.find(t => t.id === activeTabId) || tabs[0];
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0B0E14] text-slate-100">
-      {/* Top Application Header */}
-      <header className="sticky top-0 z-40 bg-[#0E121B]/95 backdrop-blur border-b border-[#232B3E]">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          {/* Brand */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-sky-600/20 border border-sky-500/40 flex items-center justify-center shrink-0">
-              <Activity className="w-4 h-4 text-sky-400" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-sm font-semibold text-slate-100 tracking-tight truncate">
-                HTTP Request &amp; Response Simulator
-              </h1>
-              <p className="text-[11px] text-slate-500 truncate">
-                Computer Networks &amp; Security Lab
-              </p>
-            </div>
+      {/* Top Bar */}
+      <header className="sticky top-0 z-40 h-14 bg-[#0E121B]/95 backdrop-blur border-b border-[#232B3E] px-4 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(prev => !prev)}
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#181F2E]"
+            aria-label="Toggle sidebar"
+          >
+            {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+          <div className="w-8 h-8 rounded-lg bg-sky-600/20 border border-sky-500/40 flex items-center justify-center shrink-0">
+            <Activity className="w-4 h-4 text-sky-400" />
           </div>
-
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-1 bg-[#0B0E14] border border-[#232B3E] rounded-lg p-1">
-            {tabs.map(tab => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                    active
-                      ? 'bg-[#1A2234] text-slate-100 border border-[#2D3A54]'
-                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                  }`}
-                >
-                  {tab.icon}
-                  <span>{tab.label}</span>
-                  {tab.badge !== undefined && (
-                    <span className="px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-300 font-mono text-[10px]">
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Backend Health Pill + Mobile Menu Button */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={verifyBackend}
-              title="Click to check Express backend health (/api/health)"
-              className={`hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md border text-[11px] font-mono transition-colors cursor-pointer ${
-                serverStatus.checking
-                  ? 'bg-[#141A29] border-[#232B3E] text-slate-400'
-                  : serverStatus.ok
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  serverStatus.checking
-                    ? 'bg-slate-400'
-                    : serverStatus.ok
-                    ? 'bg-emerald-400'
-                    : 'bg-rose-400'
-                }`}
-              />
-              <span>
-                {serverStatus.checking
-                  ? 'Checking :3001'
-                  : serverStatus.ok
-                  ? `Express :3001 (${serverStatus.latency ?? 1}ms)`
-                  : 'Server Offline'}
-              </span>
-              <RefreshCw className={`w-3 h-3 ${serverStatus.checking ? 'animate-spin' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(prev => !prev)}
-              aria-label="Toggle navigation menu"
-              className="md:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-[#181F2E]"
-            >
-              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
+          <div className="min-w-0">
+            <h1 className="text-sm font-semibold text-slate-100 tracking-tight truncate">
+              HTTP Client &amp; REST API Testing Platform
+            </h1>
+            <p className="text-[11px] text-slate-500 truncate">Computer Networks &amp; Security</p>
           </div>
         </div>
 
-        {/* Mobile Navigation Drawer */}
-        {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[#232B3E] bg-[#0E121B] px-4 py-3 space-y-1">
-            {tabs.map(tab => (
+        <div className="flex items-center gap-2.5">
+          {/* Backend Health Pill */}
+          <button
+            type="button"
+            onClick={verifyBackend}
+            className={`hidden sm:flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono cursor-pointer ${serverStatus.checking
+              ? 'bg-[#141A29] border-[#232B3E] text-slate-400'
+              : serverStatus.ok
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+              }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${serverStatus.checking ? 'bg-slate-400' : serverStatus.ok ? 'bg-emerald-400' : 'bg-rose-400'
+                }`}
+            />
+            <span>
+              {serverStatus.checking
+                ? 'Checking backend...'
+                : serverStatus.ok
+                  ? `Express API: Online (${serverStatus.latency ?? 1}ms)`
+                  : 'Express API: Offline'}
+            </span>
+            <RefreshCw className={`w-3 h-3 ${serverStatus.checking ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </header>
+
+      <div className="flex-1 flex min-h-0">
+        {/* Left Sidebar */}
+        <aside
+          className={`${mobileNavOpen ? 'fixed inset-y-14 left-0 z-40 block' : 'hidden'
+            } lg:block w-56 shrink-0 bg-[#0E121B] border-r border-[#232B3E] p-3 space-y-1`}
+        >
+          {navItems.map(item => {
+            const active = activeSection === item.id;
+            return (
               <button
-                key={tab.id}
+                key={item.id}
                 type="button"
                 onClick={() => {
-                  setActiveTab(tab.id);
-                  setMobileMenuOpen(false);
+                  setActiveSection(item.id);
+                  setMobileNavOpen(false);
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium ${
-                  activeTab === tab.id
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${active
                     ? 'bg-sky-500/15 text-sky-200 border border-sky-500/30'
-                    : 'text-slate-400 hover:text-slate-100 hover:bg-[#161C2B]'
-                }`}
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-[#161C2B] border border-transparent'
+                  }`}
               >
-                <span className="flex items-center gap-2">
-                  {tab.icon}
-                  <span>{tab.label}</span>
+                <span className="flex items-center gap-2.5">
+                  {item.icon}
+                  <span className="flex flex-col items-start">
+                    <span>{item.label}</span>
+                    <span className={`text-[10px] font-normal ${active ? 'text-sky-300/70' : 'text-slate-500'}`}>{item.desc}</span>
+                  </span>
                 </span>
-                {tab.badge !== undefined && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#0B0E14] text-sky-300 font-mono text-[10px]">
-                    {tab.badge}
+                {item.badge !== undefined && (
+                  <span className="px-1.5 py-0.2 rounded bg-[#0B0E14] text-slate-400 font-mono text-[10px]">
+                    {item.badge}
                   </span>
                 )}
               </button>
-            ))}
-          </div>
-        )}
-      </header>
+            );
+          })}
+        </aside>
 
-      {/* Main Content Workspace */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-6">
-        {activeTab === 'builder' && (
-          <div className="grid lg:grid-cols-12 gap-5 items-start">
-            <div className="lg:col-span-7 space-y-5">
-              <RequestBuilder
-                key={builderSeedRequest?.key ?? 'default'}
-                onSend={handleSendRequest}
+        {/* Main Content Area */}
+        <main className="flex-1 min-w-0 p-4 sm:p-6 overflow-y-auto">
+          <div className="max-w-[1280px] mx-auto space-y-5">
+            {activeSection === 'workspace' && (
+              <Workspace
+                tabs={tabs}
+                activeTabId={activeTabId}
+                onSelectTab={setActiveTabId}
+                onNewTab={handleNewTab}
+                onCloseTab={handleCloseTab}
+                onUpdateTab={updateTab}
+                onSendTab={handleSendTab}
+                onCancelRequest={cancelRequest}
                 isLoading={isLoading}
-                initialRequest={builderSeedRequest?.data ?? null}
-                onResetServerData={handleResetServerData}
+                variables={DEFAULT_VARIABLES}
+                collections={collections}
+                onSaveToCollection={handleSaveToCollection}
               />
-              <Visualization
-                stages={stages}
-                summary={summary}
-                isAnimating={isAnimating}
+            )}
+
+            {activeSection === 'collections' && (
+              <CollectionsView
+                collections={collections}
+                savedRequests={savedRequests}
+                onCreateCollection={createCollection}
+                onRenameCollection={renameCollection}
+                onDeleteCollection={deleteCollection}
+                onOpenRequest={req => handleOpenSavedRequest(req, false)}
+                onRunRequest={req => handleOpenSavedRequest(req, true)}
+                onDeleteRequest={deleteSavedRequest}
               />
-            </div>
-            <div className="lg:col-span-5">
-              <ResponseViewer
-                response={inspectorData?.response ?? null}
-                error={error}
+            )}
+
+            {activeSection === 'history' && (
+              <RequestHistory
+                history={history}
+                onSelect={entry => {
+                  setSelectedHistoryId(entry.id);
+                  handleReplayHistory(entry);
+                }}
+                onReplay={entry => {
+                  const cfg = createDefaultRequestConfig({
+                    method: entry.method,
+                    url: entry.url,
+                    body: entry.body
+                  });
+                  const newTab = createNewTab(`${entry.method} Replay`, cfg);
+                  setTabs(prev => [...prev, newTab]);
+                  setActiveTabId(newTab.id);
+                  setActiveSection('workspace');
+                }}
+                onClear={clearHistory}
+                selectedId={selectedHistoryId}
+              />
+            )}
+
+            {activeSection === 'testing' && (
+              <TestingView
+                activeTab={activeTab}
+                onRunTab={handleSendTab}
                 isLoading={isLoading}
-                onOpenInspector={inspectorData ? () => setActiveTab('inspector') : undefined}
               />
-            </div>
+            )}
+
+            {activeSection === 'learning' && <LearningMode />}
           </div>
-        )}
-
-        {activeTab === 'inspector' && (
-          <Inspector
-            data={inspectorData}
-            onLoadIntoBuilder={handleLoadIntoBuilder}
-          />
-        )}
-
-        {activeTab === 'history' && (
-          <RequestHistory
-            history={history}
-            onSelect={handleHistorySelect}
-            onReplay={handleLoadIntoBuilder}
-            onClear={handleHistoryClear}
-            selectedId={selectedHistoryId}
-          />
-        )}
-
-        {activeTab === 'lifecycle' && <Lifecycle />}
-
-        {activeTab === 'learning' && <LearningMode />}
-      </main>
-
-      <footer className="border-t border-[#1E2638] py-4 px-4 sm:px-6">
-        <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <span>HTTP Request &amp; Response Simulator — Computer Networks &amp; Security Project</span>
-          <span className="font-mono text-[11px] text-slate-600">
-            React · TypeScript · Tailwind CSS · Express.js
-          </span>
-        </div>
-      </footer>
+        </main>
+      </div>
     </div>
   );
 }

@@ -104,6 +104,71 @@ router.put('/:id', (req, res) => {
   });
 });
 
+// PATCH /api/users/:id - Partially update an existing user
+router.patch('/:id', (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const userIndex = users.findIndex(u => u.id === id);
+
+  if (userIndex === -1) {
+    return res.status(404).json({
+      success: false,
+      error: 'Not Found',
+      message: `User with id ${req.params.id} not found`
+    });
+  }
+
+  const { name, email, role } = req.body || {};
+  if (name === undefined && email === undefined && role === undefined) {
+    return res.status(400).json({
+      success: false,
+      error: 'Bad Request',
+      message: 'Provide at least one field (name, email, or role) to update'
+    });
+  }
+
+  users[userIndex] = {
+    ...users[userIndex],
+    ...(name !== undefined ? { name: String(name).trim() } : {}),
+    ...(email !== undefined ? { email: String(email).trim() } : {}),
+    ...(role !== undefined ? { role: String(role).trim() } : {})
+  };
+
+  return res.status(200).json({
+    success: true,
+    message: 'User partially updated successfully',
+    data: users[userIndex]
+  });
+});
+
+// PATCH /api/users/:id - Partially update an existing user
+router.patch('/:id', (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const userIndex = users.findIndex(u => u.id === id);
+
+  if (userIndex === -1) {
+    return res.status(404).json({
+      success: false,
+      error: 'Not Found',
+      message: `User with id ${req.params.id} not found`
+    });
+  }
+
+  const { name, email, role } = req.body || {};
+
+  users[userIndex] = {
+    ...users[userIndex],
+    ...(name !== undefined ? { name: String(name).trim() } : {}),
+    ...(email !== undefined ? { email: String(email).trim() } : {}),
+    ...(role !== undefined ? { role: String(role).trim() } : {})
+  };
+
+  return res.status(200).json({
+    success: true,
+    message: 'User updated successfully',
+    data: users[userIndex]
+  });
+});
+
 // DELETE /api/users/:id - Remove a user from the in-memory list
 router.delete('/:id', (req, res) => {
   const id = parseInt(req.params.id, 10);

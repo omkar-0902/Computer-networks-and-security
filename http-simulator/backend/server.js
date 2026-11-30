@@ -7,6 +7,7 @@ const {
   serverErrorHandler
 } = require('./middleware/errorHandler');
 const { usersRouter, resetUsers } = require('./routes/users');
+const { proxyRouter } = require('./routes/proxy');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -38,6 +39,9 @@ app.get('/api/health', (req, res) => {
 
 // Sample REST resource endpoints
 app.use('/api/users', usersRouter);
+
+// SSRF-protected external API proxy for CORS-restricted external endpoints
+app.use('/api/proxy', proxyRouter);
 
 // Restore initial sample users for repeatable classroom demonstrations
 app.post('/api/reset', (req, res) => {

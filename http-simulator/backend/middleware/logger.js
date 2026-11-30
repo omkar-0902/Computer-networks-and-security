@@ -1,8 +1,8 @@
 const crypto = require('crypto');
 
 /**
- * Logs incoming HTTP requests and attaches real diagnostic headers
- * exposed via CORS so the frontend Inspector can read them.
+ * Logs incoming HTTP requests without exposing sensitive headers
+ * such as Authorization, Cookie, or API keys.
  */
 function requestLogger(req, res, next) {
   const startTime = process.hrtime.bigint();
