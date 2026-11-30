@@ -1,138 +1,118 @@
-# HTTP Request and Response Simulator
+# NEXORA API Workspace
 
-An interactive educational web application that demonstrates how real HTTP communication works between a client (browser) and a server (Express.js). Built as a Computer Networks and Security (CNS) course project.
+**Test APIs. Inspect responses. Understand communication.**
 
-## 1. Project Introduction
+NEXORA is a developer-facing API testing workspace built as a Computer Networks & Security (CNS) academic project. It demonstrates **real HTTP client–server communication** between a React client and an Express backend — no mocks, no fake data.
 
-The **HTTP Request and Response Simulator** lets students construct and send genuine HTTP requests (`GET`, `POST`, `PUT`, `DELETE`) from a React frontend to a live Node.js / Express.js backend, watch the request-response lifecycle unfold in real time, and inspect actual headers, status codes, payloads, and latency.
+The example scenario is the backend of an **Online Shopping API** (customers), served by the existing Express routes.
 
-## 2. Problem Statement
+---
 
-Students learning Computer Networks often struggle to connect abstract HTTP concepts (methods, headers, status codes, JSON payloads, CORS, and TLS) with what actually happens over the network between a browser and a backend server.
+## 1. What it demonstrates (CNS concepts)
 
-## 3. Project Objectives
+- **Client → HTTP Request → Server → HTTP Response → Client** lifecycle, visualized live.
+- Real **HTTP methods**: GET, POST, PUT, PATCH, DELETE.
+- Real **status codes** (200, 201, 400, 404, 500), **headers**, **request body**, **response body**, and **response time**.
+- The communication animation is **synchronized with the actual network request**, not a canned clip.
 
-- Demonstrate real client-server HTTP communication using the browser Fetch API and an Express.js server (no mocked responses).
-- Visualize each stage of the `CLIENT → HTTP REQUEST → SERVER → HTTP RESPONSE → CLIENT` lifecycle.
-- Provide an inspector showing real request lines, headers, response codes, response times, and byte sizes.
-- Offer one-click demonstrations for `200`, `201`, `400`, `404`, and `500` responses plus an interactive Learning Mode.
+---
 
-## 4. Technologies Used
+## 2. Tech Stack
 
-- **Frontend**: React, TypeScript, Tailwind CSS v4, Lucide React Icons, Vite
-- **Backend**: Node.js, Express.js, CORS middleware, in-memory storage (no database)
+- **Frontend:** React 19, TypeScript, Tailwind CSS v4, Vite, Lucide icons.
+- **Backend:** Node.js, Express, CORS, in-memory storage (no database).
 
-## 5. System Architecture
+---
 
-```mermaid
-flowchart LR
-    Client["React Client (Browser)"] -->|"Real HTTP Request (fetch)"| Middleware["Express Middleware (CORS + Logger + JSON Parser)"]
-    Middleware --> Router["Express Routes (/api/users, /api/health, /api/not-found, /api/error)"]
-    Router -->|"Real HTTP Response (Status + Headers + JSON)"| Client
-```
+## 3. Run the project
 
-## 6. Project Structure
-
-```
-http-simulator/
-├── backend/
-│   ├── middleware/
-│   │   ├── logger.js          # Logs requests and attaches diagnostic headers
-│   │   └── errorHandler.js    # 400 JSON syntax, 404, and 500 error handlers
-│   ├── routes/
-│   │   └── users.js           # In-memory CRUD routes for /api/users
-│   ├── server.js              # Express HTTP server entry point
-│   └── package.json
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── RequestBuilder.tsx
-│   │   │   ├── Visualization.tsx
-│   │   │   ├── ResponseViewer.tsx
-│   │   │   ├── Inspector.tsx
-│   │   │   ├── RequestHistory.tsx
-│   │   │   ├── Lifecycle.tsx
-│   │   │   ├── LearningMode.tsx
-│   │   │   └── JsonViewer.tsx
-│   │   ├── hooks/
-│   │   │   ├── useRequest.ts
-│   │   │   └── useVisualization.ts
-│   │   ├── utils/
-│   │   │   ├── api.ts
-│   │   │   ├── demos.ts
-│   │   │   ├── helpers.ts
-│   │   │   └── learning.ts
-│   │   ├── types/index.ts
-│   │   ├── App.tsx
-│   │   └── main.tsx
-│   └── package.json
-└── README.md
-```
-
-## 7. HTTP Request-Response Working
-
-1. **Client creates an HTTP request**: Method, URL, headers, and optional JSON body.
-2. **Request is sent to the server**: Transmitted over TCP/IP to `http://localhost:3001`.
-3. **Server receives and processes the request**: Express parses JSON, logs the request, and runs the route handler.
-4. **Server generates an HTTP response**: Status code (`200`, `201`, `400`, `404`, `500`), headers, and JSON body.
-5. **Response is transmitted to the client**: Sent back over the TCP connection.
-6. **Client displays the received information**: Latency, size, headers, and syntax-highlighted JSON are shown in the UI.
-
-## 8. HTTP Methods Explained
-
-| Method | Purpose | Request Body | Typical Status |
-| --- | --- | --- | --- |
-| `GET` | Retrieve a resource without modifying data | No | `200 OK`, `404 Not Found` |
-| `POST` | Submit data to create a new resource | Yes (JSON) | `201 Created`, `400 Bad Request` |
-| `PUT` | Update/replace an existing resource | Yes (JSON) | `200 OK`, `400`, `404` |
-| `DELETE` | Remove an existing resource | No | `200 OK`, `404 Not Found` |
-
-## 9. HTTP Status Codes Explained
-
-- **2xx Success**: `200 OK`, `201 Created`
-- **4xx Client Errors**: `400 Bad Request` (malformed JSON or missing fields), `404 Not Found`
-- **5xx Server Errors**: `500 Internal Server Error`
-
-## 10. Backend Implementation
-
-| Method | Endpoint | Description | Status Codes |
-| --- | --- | --- | --- |
-| `GET` | `/api/health` | Server health check & uptime | `200` |
-| `GET` | `/api/users` | Return predefined/in-memory users list | `200` |
-| `GET` | `/api/users/:id` | Return user details by ID | `200`, `404` |
-| `POST` | `/api/users` | Create a new in-memory user | `201`, `400` |
-| `PUT` | `/api/users/:id` | Update user by ID | `200`, `400`, `404` |
-| `DELETE` | `/api/users/:id` | Delete user by ID | `200`, `404` |
-| `POST` | `/api/reset` | Reset sample user data for demos | `200` |
-| `GET` | `/api/not-found` | Controlled 404 demonstration | `404` |
-| `GET` | `/api/error` | Controlled 500 demonstration | `500` |
-
-## 11. Installation & Running Commands
-
-### Prerequisites
-- Node.js 18+ and npm
-
-### Start the Backend Server
+### Start the backend (port 3001)
 ```bash
 cd http-simulator/backend
 npm install
 npm start
-# Express server listens on http://localhost:3001
 ```
 
-### Start the Frontend App
+### Start the frontend (dev, port 5173)
 ```bash
 cd http-simulator/frontend
 npm install
 npm run dev
-# Vite dev server opens on http://localhost:5173
 ```
 
-## 12. Sample Demonstrations & Expected Outputs
+Open the URL Vite prints (e.g. `http://localhost:5173`).
 
-1. **GET — Fetch All Users** (`GET /api/users`) → `200 OK` with JSON list of sample users.
-2. **POST — Create a New User** (`POST /api/users`) → `201 Created` with newly created user object.
-3. **PUT — Update User #1** (`PUT /api/users/1`) → `200 OK` with updated user #1.
-4. **DELETE — Remove User #3** (`DELETE /api/users/3`) → `200 OK` confirming user #3 was removed.
+### Production build (optional)
+```bash
+cd http-simulator/frontend
+npm run build
+npm run preview
+```
 
-*(Note: `/api/not-found` (`404`) and `/api/error` (`500`) remain available on the backend if tested manually via URL or CLI.)*
+> If port 3001 or 5173 is busy, the tool auto-picks the next free port. Update the API URL in the app if the backend port changes.
+
+---
+
+## 4. Presentation demo flow
+
+1. **Open the app** — the sidebar shows NEXORA, the project (Online Shopping API) and a live **Backend Online** indicator.
+2. **Get All Customers** — click the example (or press **Send Request**) → watch the packet travel Client → Server and back → see `200 OK`, response time, size and the JSON customer list.
+3. **Register Customer** (POST) → `201 Created`.
+4. **Update Customer** (PUT) and **Update Customer Role** (PATCH) → `200 OK`.
+5. **Delete Customer** (DELETE) → `200 OK`.
+6. **Invalid URL (404)** and **Server Error (500)** → demonstrate error handling.
+7. **Request History** → click **Send Again** to replay any request.
+8. **Understand HTTP** strip → explain Client, Server, HTTP, Request, Response, Status Code, Headers, Request Body.
+
+If the data gets messy during the demo, reset it:
+```bash
+curl -X POST http://localhost:3001/api/reset
+```
+
+---
+
+## 5. Backend endpoints (all real)
+
+| Method | Endpoint | Description | Status |
+| --- | --- | --- | --- |
+| GET | `/api/health` | Server health / availability | 200 |
+| GET | `/api/users` | List customers | 200 |
+| GET | `/api/users/:id` | Get one customer | 200 / 404 |
+| POST | `/api/users` | Register a customer | 201 / 400 |
+| PUT | `/api/users/:id` | Replace customer info | 200 / 400 / 404 |
+| PATCH | `/api/users/:id` | Partially update a customer | 200 / 404 |
+| DELETE | `/api/users/:id` | Delete a customer | 200 / 404 |
+| POST | `/api/reset` | Restore sample data | 200 |
+| GET | `/api/not-found` | Controlled 404 demo | 404 |
+| GET | `/api/error` | Controlled 500 demo | 500 |
+
+---
+
+## 6. Project structure
+
+```
+http-simulator/
+├── backend/
+│   ├── middleware/        # request logger + error handlers
+│   ├── routes/users.js    # customer CRUD + reset
+│   ├── server.js          # Express entry (port 3001)
+│   └── package.json
+└── frontend/
+    ├── src/
+    │   ├── components/     # RequestBuilder, CommunicationFlow, ResponsePanel,
+    │   │                   # Examples, LearnHttp, RequestHistory
+    │   ├── lib/            # useHistory (localStorage)
+    │   ├── utils/          # api (real fetch), helpers, variables
+    │   ├── types/
+    │   ├── App.tsx         # NEXORA app shell + request orchestration
+    │   └── main.tsx
+    └── package.json
+```
+
+---
+
+## 7. Troubleshooting
+
+- **Backend Offline:** ensure `npm start` is running in `backend/` on port 3001.
+- **CORS / network error:** keep the backend running; requests go directly via the browser Fetch API.
+- **Port in use:** the dev/preview server auto-selects a free port — use the URL it prints.
